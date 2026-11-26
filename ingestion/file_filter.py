@@ -8,9 +8,19 @@ IGNORED_DIRECTORIES = {
     ".venv",
     "__pycache__",
     ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".next",
+    ".tox",
+    ".cache",
+    ".idea",
+    ".vscode",
+    "coverage",
+    "vendor",
     "dist",
     "build",
     "target",
+    "out",
 }
 
 SUPPORTED_EXTENSIONS = {

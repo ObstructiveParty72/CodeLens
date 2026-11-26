@@ -262,3 +262,10 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
  07ac403185a209a693d26c4f71d8a9caf03ebf03
+.env
+.env.*
+!.env.example
+
+.env
+.env.*
+!.env.example

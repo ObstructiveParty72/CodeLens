@@ -2,8 +2,9 @@ import os
 import shutil
 import stat
 from pathlib import Path
+from urllib.parse import urlparse
+import re
 
-from git import Repo
 
 class GitHubLoader:
 
@@ -42,10 +43,24 @@ class GitHubLoader:
             counter += 1
 
     def clone_repository(self,repo_url: str):
-        repo_name = (repo_url.rstrip("/").split("/")[-1])
-
+        parsed = urlparse(repo_url)
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("GitHub repository URL contains an invalid port") from exc
+        if (parsed.scheme != "https" or parsed.hostname not in {"github.com", "www.github.com"}
+                or parsed.username or parsed.password or port not in (None, 443)
+                or parsed.query or parsed.fragment):
+            raise ValueError("Only standard HTTPS GitHub repository URLs are supported")
+        parts = [part for part in parsed.path.split("/") if part]
+        if len(parts) != 2:
+            raise ValueError("GitHub URL must contain exactly an owner and repository name")
+        owner_name, repo_name = parts[-2], parts[-1]
         if repo_name.endswith(".git"):
             repo_name = repo_name[:-4]
+        repo_name = re.sub(r"[^A-Za-z0-9._-]", "_", f"{owner_name}_{repo_name}").strip("._")
+        if not repo_name:
+            raise ValueError("Repository name is invalid")
 
         repo_path = self.base_path / repo_name
 
@@ -71,6 +86,10 @@ class GitHubLoader:
         # Clone repository
         # ----------------------------------------------------
         print(f"Cloning repository "f"{repo_url} to {repo_path}")
+        try:
+            from git import Repo
+        except ImportError as exc:
+            raise RuntimeError("GitPython is required to clone repositories. Install GitPython.") from exc
         Repo.clone_from(repo_url,repo_path)
         print(f"Repository cloned to: "f"{repo_path}")
 

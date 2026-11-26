@@ -232,8 +232,8 @@ CodeBase_RAG/
 | **Streamlit**   | Interactive frontend           |
 | **Qdrant**      | Vector database                |
 | **Tree-sitter** | Code parsing                   |
-| **NetworkX**    | Dependency/relationship graph  |
-| **OpenAI**      | LLM capabilities               |
+| **BM25 + Qdrant** | Hybrid lexical and dense retrieval |
+| **Groq API** | LLM answer generation (Groq-only) |
 | **RAG**         | Retrieval-Augmented Generation |
 
 The repository currently defines Python `>=3.11` in `pyproject.toml`.
@@ -388,5 +388,113 @@ The goal is to build an AI Software Engineer capable of understanding the struct
 ---
 
 # CodeLens
-CodeLens is an AI-powered codebase assistant that helps developers understand, explore, and interact with code repositories. It uses code ingestion, semantic embeddings, and Qdrant vector search to retrieve relevant code context, then leverages LLMs such as Google Gemini to generate intelligent answers. 
+CodeLens is an AI-powered codebase assistant that helps developers understand, explore, and interact with code repositories. It uses code ingestion, semantic embeddings, and Qdrant vector search to retrieve relevant code context, then leverages the Groq API for LLM-generated answers. 
  07ac403185a209a693d26c4f71d8a9caf03ebf03
+
+---
+
+## Reliability, security, retrieval and Groq-only updates (0.4.1)
+
+This version includes the following improvements:
+
+- Hybrid retrieval: dense Qdrant similarity search combined with lexical identifier matching using reciprocal-rank fusion.
+- Context construction: duplicate removal and a configurable character budget.
+- Indexing: stable content-derived chunk IDs, repository identity metadata, and repository-scoped replacement of prior indexed points.
+- Qdrant: no silent cloud-to-local or disk-to-memory fallback; existing vector dimensions are checked before indexing; chunk/embedding counts are validated.
+- Parsing: Python, JavaScript and TypeScript grammar support is explicit; other advertised extensions currently use text chunking. Parse failures are counted and surfaced.
+- API: request validation, required API-key protection for protected endpoints, local path allowlisting, GitHub HTTPS URL restrictions, sanitized analysis responses, and dependency-aware health reporting.
+- Local profile credentials: PBKDF2-HMAC-SHA256 password hashes replace plaintext password persistence. The built-in demo account remains a demonstration-only convenience, not production identity management.
+- Packaging: direct dependencies and development test dependencies are declared separately.
+
+### Configuration
+
+CodeLens uses **Groq only** for LLM generation. Set `GROQ_API_KEY` and `GROQ_MODEL` in `.env`. The default model is `openai/gpt-oss-20b`. Groq retired `llama-3.1-8b-instant` for standard developer/free access on 2026-08-16; its documented replacement is `openai/gpt-oss-20b`. Eligible enterprise accounts with a committed-spend agreement may set `GROQ_ALLOW_RETIRED_MODEL=true` if Groq still grants access to the retired ID.
+
+Copy `.env.example` to `.env`. For local use, set `QDRANT_URL=local`. For Qdrant Cloud, set the cluster URL and API key. Cloud connection failures are intentionally surfaced rather than silently switching to an empty local database.
+
+Before exposing the FastAPI service, set a strong `CODELENS_API_KEY` and configure `CODELENS_ALLOWED_ROOTS` to the specific directories the service may scan. The default allowed root is the current working directory. Only HTTPS GitHub repository URLs are accepted by the API.
+
+### Run
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env
+streamlit run ui/app.py
+```
+
+In another terminal:
+
+```bash
+uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Run the isolated tests with:
+
+```bash
+pytest -q
+```
+
+### Current limitations and operational notes
+
+- Hybrid lexical retrieval scans up to 10,000 stored points per query. For very large repositories, move lexical search to a dedicated sparse-vector/BM25 index and use server-side fusion.
+- Optional CrossEncoder reranking is available by setting `CODELENS_RERANKER_MODEL`; it is disabled by default because model loading increases memory and startup cost.
+- The dependency graph is heuristic static import analysis, not a complete language-server or runtime dependency graph. Python and relative JavaScript/TypeScript imports are supported; dynamic imports and complex alias resolution may be missed.
+- Tree-sitter structural extraction is enabled for Python, JavaScript and TypeScript when their grammar packages are installed. Other advertised extensions currently use text chunking.
+- AI code review is advisory, limited to one selected source file (80 KB), and does not execute code or prove vulnerabilities.
+- The SQLite indexing queue persists queued jobs and job history. Workers execute in-process on one application instance. A job interrupted while running is marked `interrupted` and must be submitted again; this is not a distributed queue.
+- The Streamlit app remains a local/single-profile application. History is local and is not tenant-isolated. Do not expose it as a multi-user hosted service without adding per-user authorization and storage.
+- Protected FastAPI endpoints require `CODELENS_API_KEY`. If it is empty, those endpoints are disabled with HTTP 503. Configure `CODELENS_ALLOWED_ROOTS` to the exact local directories the API may scan. Only standard HTTPS GitHub owner/repository URLs are accepted.
+- Embedded local Qdrant uses a filesystem lock and is intended for one application process at a time. If Streamlit and FastAPI must run simultaneously, configure Qdrant Cloud or a Qdrant server instead of sharing the embedded local directory.
+- Recreating a collection deletes all repositories stored in that collection. Use this only when you intend to rebuild the entire collection.
+- Existing points created before repository metadata was added cannot be automatically attributed to a repository. For a clean migration, create a fresh collection or explicitly recreate the old collection once.
+- Full real-service end-to-end validation requires installing the declared dependencies and providing Qdrant plus a Groq API key. The default automated suite is offline and uses fakes for those external services.
+
+
+## Advanced workbench features
+
+The workbench now includes additional modular pages:
+
+- **Code Explorer** — browse local source files with line numbers; read-only.
+- **Architecture** — static import-dependency graph for Python and common JavaScript/TypeScript imports.
+- **AI Code Review** — LLM-assisted review of one selected source file (80 KB limit); code is not executed.
+- **Background Jobs** — queue repository indexing and inspect in-process job status.
+
+The indexing job API is available at `POST /jobs/index` and `GET /jobs/{job_id}`. Configure `CODELENS_API_KEY` before using protected endpoints. The SQLite queue records queued jobs across restarts; an active job interrupted during shutdown is marked `interrupted` and must be resubmitted. Use Redis + RQ/Celery for multi-instance deployments.
+
+The original Dashboard, Index, Ask, History, Settings and About page workflows have been extracted into separate modules under `ui/pages/`. Shared authentication, history, dependency graph, code review and job-queue services live under `ui/services/`. The original monochrome theme is retained in `ui/styles/theme.css`.
+
+See [`TEST_REPORT.md`](TEST_REPORT.md) for the exact offline test results and live-integration checks that still require your machine and credentials.
+
+Retrieval evaluation utilities are available under `evaluation/`. Prepare a JSONL dataset with `question` and `relevant_files`, then run `python -m evaluation.run_benchmark --collection YOUR_COLLECTION --dataset your_queries.jsonl --k 5`. Metrics include Recall@K, Precision@K, MRR and nDCG@K.
+
+---
+
+## Advanced workflows
+
+### Repository-wide AI review
+
+Open **Code Review** and choose `Entire repository (bounded batch)` or `Selected files`.
+The reviewer processes files individually (maximum 40 files and 250 KB per run), then
+combines findings by severity. It does not execute repository code. Large repositories
+should be reviewed in smaller selected-file batches.
+
+### Interactive architecture and code navigation
+
+The Architecture page groups large repositories by module. Select a file and use the
+incoming/outgoing dependency controls to open related files in Code Explorer. Code Explorer
+supports Python AST symbol navigation and lightweight declaration matching for common
+JavaScript/TypeScript, Java, Go and Rust syntax, plus exact-text or regular-expression search.
+
+### Retrieval and citation evaluation
+
+The `evaluation/` package provides Recall@K, Precision@K, MRR and nDCG@K for a labeled
+JSONL query set. Run:
+
+```bash
+python -m evaluation.run_benchmark --collection YOUR_COLLECTION --dataset evaluation/sample_queries.jsonl --k 5
+```
+
+Generated answers are also audited for inline citations of the form `[path/to/file.py:L10-L24]`.
+The audit checks whether each cited path and line range overlaps a retrieved source chunk. This
+is a grounding sanity check, not proof that every natural-language claim is correct. Maintain
+representative labeled queries for each repository to measure retrieval quality over time.

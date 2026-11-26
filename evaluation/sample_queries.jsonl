@@ -1,0 +1,2 @@
+{"question":"Where is user authentication implemented?","relevant_files":["backend/auth.py"]}
+{"question":"Where is the database connection initialized?","relevant_files":["backend/database.py"]}

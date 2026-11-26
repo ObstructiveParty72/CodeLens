@@ -1,34 +1,28 @@
-from tree_sitter import Language, Parser
-
+"""Optional Tree-sitter parser registry; text chunking remains available without it."""
 class CodeParser:
     def __init__(self):
         self.languages = {}
-
         try:
-            import tree_sitter_python
-            self.languages["python"] = Language(tree_sitter_python.language())
-        except Exception:
-            pass
-
-        try:
-            import tree_sitter_javascript
-            self.languages["javascript"] = Language(tree_sitter_javascript.language())
-        except Exception:
-            pass
-
-        try:
-            import tree_sitter_typescript
-            self.languages["typescript"] = Language(tree_sitter_typescript.language_typescript())
-        except Exception:
-            pass
+            from tree_sitter import Language
+        except ImportError:
+            return
+        loaders = {
+            "python": ("tree_sitter_python", "language"),
+            "javascript": ("tree_sitter_javascript", "language"),
+            "typescript": ("tree_sitter_typescript", "language_typescript"),
+        }
+        for name, (module_name, factory_name) in loaders.items():
+            try:
+                module = __import__(module_name)
+                self.languages[name] = Language(getattr(module, factory_name)())
+            except (ImportError, AttributeError, TypeError):
+                continue
 
     def is_supported(self, language_name: str) -> bool:
         return language_name in self.languages
 
     def parse(self, code: str, language_name: str):
         if not self.is_supported(language_name):
-            raise ValueError(f"Unsupported parser language: {language_name}")
-        language = self.languages[language_name]
-        parser = Parser(language)
-        tree = parser.parse(code.encode("utf-8"))
-        return tree
+            raise ValueError(f"No Tree-sitter grammar installed for: {language_name}")
+        from tree_sitter import Parser
+        return Parser(self.languages[language_name]).parse(code.encode("utf-8"))

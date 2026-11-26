@@ -1,7 +1,41 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
-name = "codebase-rag"
-version = "0.1.0"
-description = "Add your description here"
+name = "codelens"
+version = "0.4.1"
+description = "AI-powered codebase intelligence with hybrid retrieval and Qdrant"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.27",
+  "streamlit>=1.32",
+  "pydantic>=2.6",
+  "python-dotenv>=1.0",
+  "qdrant-client>=1.10",
+  "sentence-transformers>=2.6",
+  "tree-sitter>=0.22",
+  "tree-sitter-python>=0.21",
+  "tree-sitter-javascript>=0.21",
+  "tree-sitter-typescript>=0.21",
+  "GitPython>=3.1",
+  "groq>=0.9",
+  "graphviz>=0.20",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "httpx>=0.27"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra"
+pythonpath = ["."]
+
+[tool.setuptools]
+packages = ["backend", "embeddings", "ingestion", "llm", "retrieval", "vector_store", "ui", "ui.pages", "ui.services", "evaluation"]
+
+[tool.setuptools.package-data]
+ui = ["styles/*.css"]

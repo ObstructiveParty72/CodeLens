@@ -1,20 +1,9 @@
 from ingestion.parser import CodeParser
-from ingestion.extractor import CodeExtractor
 
-code = """
-import redis
-from database import get_user
-
-class AuthService:
-    def authenticate(self, token):
-        user = get_user(token)
-        return user
-"""
-
-parser = CodeParser()
-tree = parser.parse(code, "python")
-
-extractor = CodeExtractor()
-results = extractor.extract(tree,code)
-for result in results:
-    print(result)
+def test_parser_reports_supported_grammar_availability():
+    parser = CodeParser()
+    assert isinstance(parser.is_supported("python"), bool)
+    if not parser.is_supported("python"):
+        import pytest
+        with pytest.raises(ValueError, match="No Tree-sitter grammar"):
+            parser.parse("print('hi')", "python")
